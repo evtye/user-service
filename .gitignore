@@ -1,1 +1,23 @@
+# Local environment overrides
 .env
+.env.*
+!.env.example
+
+# macOS and local IDE settings
+.DS_Store
+.idea/
+
+# Local Go builds, test binaries, and coverage
+/bin/
+/user-service/bin/
+/user-service/server
+/task-service/bin/
+/task-service/server
+*.test
+coverage.out
+coverage.html
+
+# Frontend dependencies and Vite output
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.vite/
