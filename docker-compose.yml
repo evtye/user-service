@@ -1,0 +1,44 @@
+services:
+  users-db:
+    image: postgres:17.9-alpine
+    environment:
+      POSTGRES_DB: ${USERS_DB_NAME:-users}
+      POSTGRES_USER: ${USERS_DB_USER:-users}
+      POSTGRES_PASSWORD: ${USERS_DB_PASSWORD:-users_local}
+    ports:
+      - "127.0.0.1:${USERS_DB_PORT:-5433}:5432"
+    volumes:
+      - users-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  user-service:
+    build:
+      context: .
+      dockerfile: user-service/Dockerfile
+    depends_on:
+      users-db:
+        condition: service_healthy
+    environment:
+      PGHOST: users-db
+      PGPORT: "5432"
+      PGDATABASE: ${USERS_DB_NAME:-users}
+      PGUSER: ${USERS_DB_USER:-users}
+      PGPASSWORD: ${USERS_DB_PASSWORD:-users_local}
+      PGSSLMODE: disable
+    ports:
+      - "127.0.0.1:${USERS_HTTP_PORT:-8081}:8081"
+      # U07 will start the gRPC listener on this port.
+      - "127.0.0.1:${USERS_GRPC_PORT:-9091}:9091"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    stop_grace_period: 12s
+
+volumes:
+  users-data:
