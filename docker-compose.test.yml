@@ -1,0 +1,10 @@
+services:
+  user-tests:
+    extends:
+      file: docker-compose.yml
+      service: user-service
+    build:
+      target: build
+    environment:
+      TEST_POSTGRES: "1"
+    command: ["go", "test", "-count=1", "./..."]

@@ -3,9 +3,12 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"training/user-service/internal/config"
 )
 
 func TestHealthDuringDatabaseOutage(t *testing.T) {
@@ -17,7 +20,7 @@ func TestHealthDuringDatabaseOutage(t *testing.T) {
 		}
 		pings++
 		return dbErr
-	})
+	}, slog.Default(), config.Config{})
 	for _, check := range []struct {
 		path          string
 		dbErr         error

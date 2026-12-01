@@ -1,0 +1,372 @@
+openapi: 3.0.3
+info:
+  title: User Service
+  version: 0.1.0
+  description: Управление пользователями учебного Task Manager.
+servers:
+  - url: /
+paths:
+  /api/v1/users:
+    get:
+      operationId: listUsers
+      summary: Получить страницу пользователей
+      description: >
+        X-User-ID не требуется. Доступны активные и неактивные пользователи.
+        Мягко удалённые исключены из items и total. Фильтры применяются совместно.
+        При совпадении значений сортировки вторичный ключ — id в том же направлении.
+        Параметр может встречаться только один раз; неизвестный параметр даёт 400.
+      parameters:
+        - $ref: '#/components/parameters/RequestID'
+        - name: role
+          in: query
+          schema: {$ref: '#/components/schemas/Role'}
+        - name: is_active
+          in: query
+          description: Принимает только true или false.
+          schema: {type: boolean}
+        - name: q
+          in: query
+          description: Буквальная подстрока имени, фамилии или email без учёта регистра. Нужен корректный UTF-8 без нулевого символа. Пустая строка соответствует всем записям.
+          schema: {type: string}
+        - name: sort
+          in: query
+          schema: {type: string, enum: [id, first_name, last_name, email, created_at], default: id}
+        - name: order
+          in: query
+          schema: {type: string, enum: [asc, desc], default: asc}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: offset
+          in: query
+          schema: {type: integer, format: int64, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: Страница пользователей. Для пустой страницы items равен [], total учитывает фильтры до пагинации.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserPage'}
+              examples:
+                filtered:
+                  summary: Страница после фильтрации
+                  value:
+                    items:
+                      - id: 5
+                        first_name: Елена
+                        last_name: Смирнова
+                        email: elena.smirnova@example.test
+                        role: employee
+                        is_active: false
+                        created_at: '2026-11-25T20:00:00Z'
+                        updated_at: '2026-11-25T20:00:00Z'
+                    total: 1
+                    limit: 20
+                    offset: 0
+                emptyPage:
+                  summary: Смещение за пределами списка
+                  value: {items: [], total: 5, limit: 20, offset: 100}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    post:
+      operationId: createUser
+      summary: Создать пользователя
+      description: >
+        Требуется активный администратор. Query-параметры не поддерживаются.
+        Пробелы по краям имени, фамилии и email удаляются, email приводится
+        к нижнему регистру. Длины проверяются после нормализации.
+        Email остаётся занятым после мягкого удаления. При одновременном создании
+        двух пользователей с одним email только один запрос завершится успешно.
+      parameters:
+        - $ref: '#/components/parameters/RequestID'
+        - $ref: '#/components/parameters/ActorID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateUser'}
+            example: {first_name: Майя, last_name: Орлова, email: maya@example.test, role: employee}
+      responses:
+        '201':
+          description: Созданный пользователь с серверными ID и датами
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+              example:
+                id: 6
+                first_name: Майя
+                last_name: Орлова
+                email: maya@example.test
+                role: employee
+                is_active: true
+                created_at: '2026-11-26T10:00:00Z'
+                updated_at: '2026-11-26T10:00:00Z'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/EmailConflict'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /api/v1/users/{id}:
+    get:
+      operationId: getUser
+      summary: Получить пользователя по ID
+      description: Доступен без X-User-ID. Возвращает в том числе неактивного пользователя. Query-параметры не поддерживаются.
+      parameters:
+        - $ref: '#/components/parameters/UserID'
+        - $ref: '#/components/parameters/RequestID'
+      responses:
+        '200':
+          description: Найденный пользователь
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/UserNotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    patch:
+      operationId: updateUser
+      summary: Изменить пользователя
+      description: >
+        Доступно активному администратору. Query-параметры не поддерживаются.
+        Передайте хотя бы одно из перечисленных полей. Пропущенные поля сохраняются.
+        Передавать null или служебные поля нельзя.
+        Для имени, фамилии и email действуют правила нормализации POST.
+        is_active=false деактивирует пользователя, true повторно активирует.
+        Изменение собственной роли или активности влияет на последующие запросы.
+      parameters:
+        - $ref: '#/components/parameters/UserID'
+        - $ref: '#/components/parameters/RequestID'
+        - $ref: '#/components/parameters/ActorID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateUser'}
+            example: {last_name: Смирнова, is_active: false}
+      responses:
+        '200':
+          description: Пользователь после изменения с сохранённым created_at и обновлённым updated_at
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+              example:
+                id: 6
+                first_name: Майя
+                last_name: Смирнова
+                email: maya@example.test
+                role: employee
+                is_active: false
+                created_at: '2026-11-26T10:00:00Z'
+                updated_at: '2026-11-26T10:05:00Z'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/UserNotFound'}
+        '409': {$ref: '#/components/responses/EmailConflict'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    delete:
+      operationId: deleteUser
+      summary: Мягко удалить пользователя
+      description: >
+        Доступно активному администратору. Query-параметры не поддерживаются.
+        Запись и email сохраняются в БД.
+        Пользователь становится неактивным и исключается из публичных ответов.
+        При повторном удалении действующим администратором возвращается 404.
+      parameters:
+        - $ref: '#/components/parameters/UserID'
+        - $ref: '#/components/parameters/RequestID'
+        - $ref: '#/components/parameters/ActorID'
+      responses:
+        '204':
+          description: Пользователь удалён. Тело ответа пустое.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/UserNotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+components:
+  parameters:
+    UserID:
+      name: id
+      in: path
+      required: true
+      description: ID пользователя. В свежей базе ID 5 соответствует неактивному сотруднику.
+      schema: {type: integer, format: int32, minimum: 1, maximum: 2147483647}
+    ActorID:
+      name: X-User-ID
+      in: header
+      required: true
+      description: Один положительный ID инициатора. В свежей базе доступен администратор с ID 1.
+      schema: {type: integer, format: int32, minimum: 1, maximum: 2147483647}
+    RequestID:
+      name: X-Request-ID
+      in: header
+      description: Подходит значение наподобие req-001. При отсутствии, повторе или неверном формате заголовка сервер сгенерирует UUID.
+      schema: {type: string, pattern: '^[A-Za-z0-9._-]{1,64}$'}
+  headers:
+    RequestID:
+      description: Идентификатор запроса для поиска событий в логах.
+      schema: {type: string}
+  schemas:
+    Role:
+      type: string
+      enum: [admin, employee]
+    NameInput:
+      type: string
+      minLength: 1
+      description: От 1 до 80 символов после удаления пробельных символов по краям. Нулевой символ запрещён.
+    EmailInput:
+      type: string
+      minLength: 3
+      description: >
+        Один почтовый адрес без отображаемого имени и пробелов внутри.
+        Длина до 254 символов после удаления пробельных символов по краям
+        и приведения адреса к нижнему регистру.
+    CreateUser:
+      type: object
+      additionalProperties: false
+      required: [first_name, last_name, email, role]
+      properties:
+        first_name: {$ref: '#/components/schemas/NameInput'}
+        last_name: {$ref: '#/components/schemas/NameInput'}
+        email: {$ref: '#/components/schemas/EmailInput'}
+        role: {$ref: '#/components/schemas/Role'}
+        is_active: {type: boolean, default: true}
+    UpdateUser:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        first_name: {$ref: '#/components/schemas/NameInput'}
+        last_name: {$ref: '#/components/schemas/NameInput'}
+        email: {$ref: '#/components/schemas/EmailInput'}
+        role: {$ref: '#/components/schemas/Role'}
+        is_active: {type: boolean}
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, first_name, last_name, email, role, is_active, created_at, updated_at]
+      properties:
+        id: {type: integer, format: int32, minimum: 1}
+        first_name: {type: string, minLength: 1, maxLength: 80}
+        last_name: {type: string, minLength: 1, maxLength: 80}
+        email: {type: string, format: email, minLength: 3, maxLength: 254}
+        role: {$ref: '#/components/schemas/Role'}
+        is_active: {type: boolean}
+        created_at: {type: string, format: date-time, description: UTC}
+        updated_at: {type: string, format: date-time, description: UTC}
+      example:
+        id: 1
+        first_name: Анна
+        last_name: Соколова
+        email: anna.sokolova@example.test
+        role: admin
+        is_active: true
+        created_at: '2026-11-25T20:00:00Z'
+        updated_at: '2026-11-25T20:00:00Z'
+    UserPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/User'}}
+        total: {type: integer, format: int64, minimum: 0}
+        limit: {type: integer, minimum: 1, maximum: 100}
+        offset: {type: integer, format: int64, minimum: 0}
+    Error:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        request_id: {type: string}
+        details:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: {type: string}
+              message: {type: string}
+  responses:
+    BadRequest:
+      description: Некорректный ID, синтаксис JSON или параметры запроса. Для защищённых операций также отсутствие или неверное значение X-User-ID.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          examples:
+            id:
+              summary: Некорректный ID в пути
+              value: {code: BAD_REQUEST, message: Expected a positive integer id, request_id: req-001}
+            actor:
+              summary: Отсутствующий или неверный X-User-ID
+              value: {code: BAD_REQUEST, message: Expected a single positive integer X-User-ID, request_id: req-001}
+            json:
+              summary: Синтаксическая ошибка JSON
+              value: {code: BAD_REQUEST, message: Expected one valid JSON document, request_id: req-001}
+            query:
+              summary: Неизвестный параметр списка
+              value: {code: BAD_REQUEST, message: Unknown query parameter, request_id: req-001}
+    InternalError:
+      description: Внутренняя ошибка сервиса
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {code: INTERNAL_ERROR, message: Internal server error, request_id: req-001}
+    Forbidden:
+      description: Инициатор отсутствует, удалён, неактивен или имеет роль employee
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {code: FORBIDDEN, message: An active administrator is required, request_id: req-001}
+    EmailConflict:
+      description: Нормализованный email занят
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {code: EMAIL_CONFLICT, message: Email is already in use, request_id: req-001}
+    UnsupportedMediaType:
+      description: Нужен Content-Type application/json, допустим charset
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {code: UNSUPPORTED_MEDIA_TYPE, message: Expected application/json, request_id: req-001}
+    ValidationError:
+      description: Значение, тип, набор полей или форма JSON не соответствуют схеме
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - {type: object, required: [details]}
+          example: {code: VALIDATION_ERROR, message: Request validation failed, details: [{field: role, message: Expected admin or employee}], request_id: req-001}
+    UserNotFound:
+      description: Пользователь отсутствует или мягко удалён
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {code: NOT_FOUND, message: User not found, request_id: req-001}

@@ -29,9 +29,12 @@ services:
       PGUSER: ${USERS_DB_USER:-users}
       PGPASSWORD: ${USERS_DB_PASSWORD:-users_local}
       PGSSLMODE: disable
+      LOG_LEVEL: ${LOG_LEVEL:-DEBUG}
+      LOG_BODIES: ${LOG_BODIES:-true}
+      LOG_SQL_PARAMS: ${LOG_SQL_PARAMS:-true}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
     ports:
       - "127.0.0.1:${USERS_HTTP_PORT:-8081}:8081"
-      # U07 will start the gRPC listener on this port.
       - "127.0.0.1:${USERS_GRPC_PORT:-9091}:9091"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/readyz"]

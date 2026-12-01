@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package users.v1;
+
+option go_package = "training/proto/users/v1;usersv1";
+
+service UserService {
+  rpc GetUser(GetUserRequest) returns (GetUserResponse);
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_ADMIN = 1;
+  ROLE_EMPLOYEE = 2;
+}
+
+message GetUserRequest {
+  int32 id = 1;
+}
+
+message GetUserResponse {
+  int32 id = 1;
+  string first_name = 2;
+  string last_name = 3;
+  string email = 4;
+  Role role = 5;
+  bool is_active = 6;
+}
